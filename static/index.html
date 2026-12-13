@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Warehouse Asset Tracking</title>
+<style>
+ body{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:0;background:#f4f6f8;color:#1b2430}
+ header{padding:12px 20px;background:#1b2430;color:#fff;display:flex;justify-content:space-between}
+ main{display:flex;flex-wrap:wrap;gap:14px;padding:14px}
+ canvas{background:#fff;border:1px solid #cfd6dd;border-radius:8px;max-width:100%}
+ .panel{background:#fff;border:1px solid #cfd6dd;border-radius:8px;padding:12px;min-width:330px;max-width:430px}
+ h3{margin:4px 0 8px;font-size:15px}
+ table{border-collapse:collapse;width:100%;font-size:13px} td,th{padding:4px 6px;border-bottom:1px solid #eef1f4;text-align:left}
+ .al{padding:6px 8px;margin:4px 0;border-radius:6px;font-size:13px;border-left:5px solid #999;background:#f7f8fa}
+ .critical{border-color:#b42318;background:#fef3f2}.warning{border-color:#b54708;background:#fffaeb}
+ .cleared{opacity:.5} .pill{padding:1px 7px;border-radius:9px;font-size:12px;color:#fff}
+ button{font-size:12px;cursor:pointer}
+</style></head><body>
+<header><b>Warehouse Asset Tracking &amp; Security</b><span id="mode"></span></header>
+<main>
+ <canvas id="c" width="820" height="520"></canvas>
+ <div class="panel">
+  <h3>Tracked tags</h3><table id="tags"></table>
+  <h3 style="margin-top:14px">Alerts <span id="nact"></span></h3><div id="alerts" style="max-height:300px;overflow:auto"></div>
+  <div id="warn" style="color:#b42318;font-size:13px;margin-top:8px"></div>
+ </div>
+</main>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),M=40,$=id=>document.getElementById(id);
+const KC={vehicle:'#1d6fe8',asset:'#9333ea',person:'#0f766e'};
+const ZC={general:'rgba(29,111,232,.07)',restricted:'rgba(220,38,38,.18)',exit:'rgba(245,158,11,.22)'};
+function draw(s){
+ const [W,H]=s.area,sx=(cv.width-2*M)/W,sy=(cv.height-2*M)/H,X=x=>M+x*sx,Y=y=>cv.height-M-y*sy;
+ ctx.clearRect(0,0,cv.width,cv.height);ctx.font='12px sans-serif';
+ s.zones.forEach(z=>{const[a,b,c,d]=z.rect;ctx.fillStyle=ZC[z.type];ctx.fillRect(X(a),Y(d),(c-a)*sx,(d-b)*sy);
+  ctx.strokeStyle='#8b95a1';ctx.strokeRect(X(a),Y(d),(c-a)*sx,(d-b)*sy);ctx.fillStyle='#475467';ctx.fillText(z.name+(z.type=='restricted'?' (RESTRICTED)':''),X(a)+6,Y(d)+16)});
+ ctx.strokeStyle='#1b2430';ctx.lineWidth=2;ctx.strokeRect(X(0),Y(H),W*sx,H*sy);ctx.lineWidth=1;
+ s.aps.forEach(a=>{ctx.fillStyle='#dc2626';ctx.beginPath();ctx.moveTo(X(a.x),Y(a.y)-8);ctx.lineTo(X(a.x)-7,Y(a.y)+5);ctx.lineTo(X(a.x)+7,Y(a.y)+5);ctx.fill();ctx.fillStyle='#1b2430';ctx.fillText(a.id,X(a.x)+9,Y(a.y)-5)});
+ s.tags.forEach(t=>{ if(!t.pos)return; const c=KC[t.kind]||'#444';
+  ctx.strokeStyle=c;ctx.globalAlpha=.4;ctx.beginPath();t.trail.forEach((p,i)=>i?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));ctx.stroke();ctx.globalAlpha=1;
+  if(t.truth){ctx.strokeStyle='#16a34a';ctx.beginPath();ctx.arc(X(t.truth[0]),Y(t.truth[1]),9,0,7);ctx.stroke()}
+  ctx.fillStyle=t.online?c:'#9aa4b0';ctx.beginPath();ctx.arc(X(t.pos[0]),Y(t.pos[1]),7,0,7);ctx.fill();
+  if(t.alerts.length){ctx.strokeStyle='#dc2626';ctx.lineWidth=3;ctx.beginPath();ctx.arc(X(t.pos[0]),Y(t.pos[1]),13,0,7);ctx.stroke();ctx.lineWidth=1}
+  ctx.fillStyle='#1b2430';ctx.fillText(t.label,X(t.pos[0])+11,Y(t.pos[1])+4)});
+}
+async function rearm(id){await fetch('/api/rearm/'+id,{method:'POST'})}
+async function tick(){try{const s=await(await fetch('/api/state')).json();draw(s);
+ $('mode').textContent='mode: '+s.mode;
+ $('tags').innerHTML='<tr><th>Tag</th><th>Zone</th><th>Status</th><th></th></tr>'+s.tags.map(t=>
+  `<tr><td><span class="pill" style="background:${KC[t.kind]||'#444'}">${t.kind}</span> ${t.label}</td><td>${t.zone||'-'}</td>
+   <td>${t.online?(t.alerts.length?'<b style="color:#b42318">ALERT</b>':'ok'):'<b style="color:#b54708">offline</b>'}</td>
+   <td>${t.stationary?`<button onclick="rearm('${t.id}')">re-arm</button>`:''}</td></tr>`).join('');
+ const act=s.alerts.filter(a=>a.active).length;$('nact').textContent=act?`(${act} active)`:'';
+ $('alerts').innerHTML=s.alerts.length?s.alerts.map(a=>`<div class="al ${a.severity} ${a.active?'':'cleared'}"><b>${a.time}</b> ${a.type.replace('_',' ')}${a.active?'':' (cleared)'}<br>${a.message}</div>`).join(''):'<i>No alerts yet</i>';
+ $('warn').textContent=s.has_model?'':'No ML model yet: run train.py (trilateration only)';}catch(e){}}
+setInterval(tick,700);tick();
+</script></body></html>
